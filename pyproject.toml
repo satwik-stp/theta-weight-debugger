@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "theta-weight-debugger"
+version = "0.1.0"
+description = "Weight-space debugging, surgical shell-constrained latent repair, zero-data scale canonicalization, and autonomous GDB agents for Theta (200M, 1B, 3B)."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Satwik Srimath" }]
+requires-python = ">=3.10"
+dependencies = [
+    "wsl-theta>=1.0.2",
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "timm>=1.0.31",
+    "transformers>=4.51.0",
+    "datasets>=3.0",
+    "safetensors>=0.4",
+    "huggingface-hub>=0.24",
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

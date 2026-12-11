@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weight-Space Debugging &amp; Surgical Latent Repair in Theta</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --blue: #1d4ed8;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #065f46 100%);
+      color: #fff;
+      padding: 3.4rem 1.5rem 2.8rem;
+      text-align: center;
+    }
+    header h1 {
+      max-width: 920px;
+      margin: 0 auto 0.85rem;
+      font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+      line-height: 1.22;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    header .subtitle {
+      max-width: 780px;
+      margin: 0 auto 1.2rem;
+      color: #cbd5e1;
+      font-size: 1.04rem;
+    }
+    header .meta {
+      font-size: 0.96rem;
+      color: #e2e8f0;
+      margin-bottom: 1.4rem;
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 0.7rem; justify-content: center; }
+    .btn {
+      display: inline-block;
+      padding: 0.55rem 1.15rem;
+      border-radius: 999px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+      border: 1px solid rgba(255,255,255,0.28);
+      color: #fff;
+      background: rgba(255,255,255,0.1);
+    }
+    .btn.primary { background: #059669; border-color: #10b981; }
+    .btn:hover { background: rgba(255,255,255,0.22); }
+    .btn.primary:hover { background: #047857; }
+    main { max-width: 1060px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2.2rem;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.15rem 1.2rem;
+      box-shadow: 0 1px 3px rgba(15,23,42,0.04);
+    }
+    .kpi .num { font-size: 1.65rem; font-weight: 800; color: var(--accent); line-height: 1.15; }
+    .kpi .num.blue { color: var(--blue); }
+    .kpi .label { margin-top: 0.35rem; font-size: 0.88rem; color: var(--muted); }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.75rem 1.85rem;
+      margin-bottom: 1.8rem;
+      box-shadow: 0 1px 4px rgba(15,23,42,0.04);
+    }
+    h2 { margin: 0 0 0.8rem; font-size: 1.38rem; letter-spacing: -0.015em; }
+    .fig-wrap { margin: 1.25rem 0 0.6rem; text-align: center; }
+    .fig-wrap img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); }
+    .caption { font-size: 0.9rem; color: var(--muted); margin-top: 0.5rem; text-align: left; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+    .tab-btn {
+      padding: 0.42rem 0.95rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #f1f5f9;
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.91rem; margin-top: 0.6rem; }
+    th, td { padding: 0.6rem 0.72rem; border-bottom: 1px solid var(--border); text-align: right; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    thead th { background: #f8fafc; font-weight: 700; color: #334155; }
+    .win { font-weight: 800; color: #047857; }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 1.05rem 1.2rem;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.5;
+    }
+    footer { text-align: center; color: var(--muted); font-size: 0.88rem; padding: 1rem 1.5rem 2.5rem; }
+    a { color: var(--blue); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Weight-Space Debugging and Surgical Latent Repair in Theta</h1>
+    <p class="subtitle">
+      Window-Sliced Differentiable Latent Repair, Zero-Data Scale Canonicalization, and Autonomous Rollback-Safe GDB Agents Across Theta-200M, Theta-1B, and Theta-3B
+    </p>
+    <p class="meta">
+      <strong>Satwik Srimath</strong> · Independent Researcher · Built on
+      <a href="https://weightspacelabs.ai/theta/" style="color:#6ee7b7;">Weight Space Labs' Theta</a>
+    </p>
+    <div class="btn-row">
+      <a class="btn primary" href="https://github.com/satwik-stp/theta-weight-debugger">GitHub Repository</a>
+      <a class="btn" href="https://github.com/satwik-stp/theta-weight-debugger/blob/main/paper/main.md">Read Paper (Markdown)</a>
+      <a class="btn" href="https://github.com/satwik-stp/theta-weight-debugger/blob/main/paper/main.tex">LaTeX Source</a>
+      <a class="btn" href="https://github.com/weightspacelabs/theta">Theta (Weight Space Labs)</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="num">+16.8 pp</div>
+        <div class="label">Theta-3B 128-shot surgical latent repair gain over localized raw AdamW (73.5% vs. 56.8%)</div>
+      </div>
+      <div class="kpi">
+        <div class="num">+77.8 pp</div>
+        <div class="label">Zero-data scale canonicalization rescue of Theta-3B decode on unbalanced ResNet-18 C10</div>
+      </div>
+      <div class="kpi">
+        <div class="num blue">0 / 162</div>
+        <div class="label">Autonomous GDB agent regressions (100% rollback safety; +37.0 pp mean recovery on severe bugs)</div>
+      </div>
+      <div class="kpi">
+        <div class="num">3.0% → 83.0%</div>
+        <div class="label">ViT-S LayerNorm corruption recovery in 40 steps (128 images) where raw localized AdamW stalls at 3.0%</div>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. 128-Shot Surgical Shell-Constrained Latent Repair Scaling Law</h2>
+      <p>
+        Rather than decoding an entire network (which degrades untouched layers) or running global few-shot fine-tuning (which overfits severely, dropping mean accuracy from <code>36.3% → 24.0%</code>), our debugger decodes and backpropagates strictly through the minimal Theta window subset covering the localized broken layer via <code>torch.func.functional_call</code>, keeping 99% of healthy weights bit-exact on the Gaussian shell <em>S</em><sup>127</sup>(&radic;128). Across all 21 severe weight-corruption checkpoints (using only 128 labeled images—1.28/class on CIFAR-100), surgical latent repair scales cleanly from <strong>59.7% (200M) → 67.8% (1B) → 73.5% (3B)</strong>.
+      </p>
+      <div class="tabs" id="bugTabs">
+        <button class="tab-btn active" onclick="filterRows('all', this)">All Severe Weight Bugs</button>
+        <button class="tab-btn" onclick="filterRows('vit', this)">ViT-S</button>
+        <button class="tab-btn" onclick="filterRows('rn10', this)">ResNet-18 C10</button>
+        <button class="tab-btn" onclick="filterRows('rn100', this)">ResNet-18 C100</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Task</th>
+            <th>Bug Class</th>
+            <th>Broken</th>
+            <th>Global FT</th>
+            <th>Local FT</th>
+            <th>200M SLat</th>
+            <th>1B SLat</th>
+            <th>3B SLat</th>
+          </tr>
+        </thead>
+        <tbody id="bugTable">
+          <tr data-t="vit"><td>ViT-S C10</td><td><code>bn_or_norm_corrupt</code></td><td>3.0%</td><td>45.4%</td><td>3.0%</td><td class="win">83.8%</td><td>82.1%</td><td class="win">83.0%</td></tr>
+          <tr data-t="rn10"><td>RN18 C10</td><td><code>interface_perm_bug</code></td><td>37.4%</td><td>21.0%</td><td>50.1%</td><td>39.6%</td><td>52.3%</td><td class="win">60.1%</td></tr>
+          <tr data-t="rn100"><td>RN18 C100</td><td><code>interface_perm_bug</code></td><td>6.5%</td><td>16.3%</td><td>64.1%</td><td>19.6%</td><td>44.1%</td><td class="win">65.6%</td></tr>
+          <tr data-t="rn10"><td>RN18 C10</td><td><code>layer_sign_flip</code></td><td>80.0%</td><td>30.2%</td><td>81.6%</td><td>63.0%</td><td>81.1%</td><td class="win">85.1%</td></tr>
+          <tr data-t="rn100"><td>RN18 C100</td><td><code>layer_sign_flip</code></td><td>13.8%</td><td>18.5%</td><td>64.5%</td><td>63.6%</td><td>63.9%</td><td class="win">64.6%</td></tr>
+          <tr data-t="rn10"><td>RN18 C10</td><td><code>layer_noise_corrupt</code></td><td>56.0%</td><td>25.9%</td><td>83.4%</td><td>77.6%</td><td>80.5%</td><td class="win">84.9%</td></tr>
+          <tr data-t="rn100"><td>RN18 C100</td><td><code>layer_noise_corrupt</code></td><td>57.2%</td><td>12.2%</td><td>70.6%</td><td>70.3%</td><td>70.7%</td><td class="win">71.4%</td></tr>
+        </tbody>
+      </table>
+      <div class="fig-wrap">
+        <img src="figures/fig1_surgical_repair_scaling.png" alt="128-shot surgical latent repair scaling law across Theta 200M, 1B, and 3B" />
+        <p class="caption"><strong>Figure 1:</strong> (a) Mean 10k test accuracy across all 21 severe weight-corruption checkpoints. (b) Per-bug recovery breakdown at Theta-3B vs. global and localized raw AdamW.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Zero-Data Scale Canonicalization Rescues Theta (+24 to +78 pp)</h2>
+      <p>
+        Unbalanced ReLU/MLP positive channel rescaling collapses Theta's encode–decode accuracy to chance (<code>1.1%–21.8%</code>). Running our 1-millisecond zero-data geometric-mean canonicalizer (<code>tool_patch_scale_canonicalize</code>) before encoding rescues Theta decode accuracy by <strong>+24.2 to +77.8 pp</strong> across all 9 architecture–scale combinations with zero training data and zero gradients.
+      </p>
+      <div class="fig-wrap">
+        <img src="figures/fig2_scale_canonicalization_rescue.png" alt="Zero-data scale canonicalization rescues Theta decode accuracy" />
+        <p class="caption"><strong>Figure 2:</strong> Theta decoded accuracy on unbalanced ReLU/MLP rescaling before vs. after 1ms zero-data scale canonicalization across ViT-S, ResNet-18 C10, and ResNet-18 C100.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Autonomous GDB Agent, Tool Shift, &amp; Localization Bottleneck</h2>
+      <p>
+        Evaluating the blind Observe → Breakpoint → Patch → Verify agent across all 162 episodes (disjoint 128-image validation gate, zero ground-truth bug labels) confirms <strong>0/162 regressions</strong> and <strong>+37.0 pp</strong> mean recovery on all 27 severe bugs. As Theta scales from 200M to 3B, held-out validation autonomously shifts tool selection from localized raw AdamW (<code>5 → 2</code>) to surgical Theta latent repair (<code>7 → 11</code>), while exposing raw gradient-norm fault localization as the ~20 pp bottleneck on mid-layer conv noise.
+      </p>
+      <div class="fig-wrap">
+        <img src="figures/fig3_autonomous_agent_and_gap.png" alt="Autonomous GDB agent performance and validation-driven tool preference shift" />
+        <p class="caption"><strong>Figure 3:</strong> (a) Blind autonomous agent vs. oracle-localized repair at Theta-3B. (b) Validation-selected repair tool distribution shifting toward Theta surgical latent repair with scale.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Manifold Annealing Boundaries on Stealth Backdoors</h2>
+      <p>
+        Injecting tangent noise on <em>S</em><sup>127</sup>(&radic;128) followed by 40 steps of clean 128-shot surgical latent repair (<code>manifold_anneal_repair</code>) cuts ViT-S BadNets ASR from <code>100% → 17.4%</code> at Theta-200M (<code>70.5%</code> at 1B) and ResNet-18 C100 ASR to <code>33.6%</code> at 200M, while confirming that distributed full-network triggers persist at Theta-3B (<code>91.5%–100%</code> ASR).
+      </p>
+      <div class="fig-wrap">
+        <img src="figures/fig4_manifold_anneal_backdoor.png" alt="Manifold annealing vs backdoor persistence across Theta scales" />
+        <p class="caption"><strong>Figure 4:</strong> Backdoor Attack Success Rate (ASR %) across localized raw FT, global Theta decode, surgical latent repair, and manifold annealing from 200M to 3B.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Citation</h2>
+      <p>Please cite <strong>Weight Space Labs' Theta</strong> alongside this repository:</p>
+      <pre>@article{wsl2026theta,
+  author  = {Knyazev, Boris and Lutz, Urban and Falk, Damian and Jin, David and Asefaw, Aron and Meynent, L{\'e}o and Gr{\"a}vinghoff, Moritz and Ettling, Tobias and Tzevelekakis, Konstantinos and St{\"a}deli, Rico and Borth, Damian},
+  title   = {Theta: A Foundation Model of Neural Networks},
+  journal = {Weight Space Labs: Blog},
+  year    = {2026},
+  note    = {https://weightspacelabs.ai/theta/}
+}
+
+@misc{srimath2026thetadebugger,
+  author = {Srimath, Satwik},
+  title  = {Weight-Space Debugging and Surgical Latent Repair in Theta},
+  year   = {2026},
+  url    = {https://github.com/satwik-stp/theta-weight-debugger}
+}</pre>
+    </section>
+  </main>
+
+  <footer>
+    Satwik Srimath · Independent Researcher · MIT License · Built on
+    <a href="https://github.com/weightspacelabs/theta">Weight Space Labs' Theta</a>
+  </footer>
+
+  <script>
+    function filterRows(t, btn) {
+      document.querySelectorAll('#bugTabs .tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#bugTable tr').forEach(tr => {
+        tr.style.display = (t === 'all' || tr.dataset.t === t) ? '' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>

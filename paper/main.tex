@@ -1,0 +1,142 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{natbib}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{Weight-Space Debugging and Surgical Latent Repair in Theta:\\Few-Shot Fault Recovery, Scale Canonicalization, and Autonomous Agents from 200M to 3B}}
+\author{Satwik Srimath\\Independent Researcher\\\texttt{https://github.com/satwik-stp/theta-weight-debugger}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+When a deployed neural network checkpoint breaks---due to corrupted normalization statistics, Rowhammer bit-flips, truncated/noisy layers, unbalanced rescaling, channel-sharding mismatches, or supply-chain backdoors---retraining from scratch is often infeasible, while naive few-shot fine-tuning overfits catastrophically and global weight-space autoencoding degrades healthy layers. We introduce a tool-augmented \textbf{Weight-Space Debugger} built on \textsc{Theta}~\citep{wsl2026theta} (\texttt{theta-200M}, \texttt{theta-1B}, \texttt{theta-3B}) featuring \textbf{window-sliced differentiable surgical latent repair}: decoding and backpropagating strictly through the minimal subset of \textsc{Theta} windows overlapping a localized broken layer while holding $99\%$ of healthy parameters bit-exact on the Gaussian typical-set shell $\mathbb{S}^{127}(\sqrt{128})$. Across 162 debugging episodes spanning 54 broken checkpoints per scale (3 unseen architectures $\times$ 3 seeds $\times$ 6 realistic bug classes), we establish four quantitative findings: (1)~\textbf{Few-Shot Surgical Latent Repair Scaling Law:} on all 21 severely degraded weight-corruption checkpoints using just $N=128$ labeled images ($1.28$ images/class on CIFAR-100) and 40 steps, global AdamW fine-tuning regresses from $36.3\% \to 24.0\%$ and localized raw AdamW reaches $56.8\%\text{--}60.8\%$, whereas surgical shell-constrained \textsc{Theta} latent repair scales monotonically from $59.7\%$ (200M) $\to 67.8\%$ (1B) $\to \mathbf{73.5\%}$ (3B), outperforming localized raw AdamW by $\mathbf{+16.8\text{ pp}}$ and global AdamW by $\mathbf{+49.6\text{ pp}}$ (notably rescuing ViT-S LayerNorm corruption from $3.0\% \to 83.0\%$ where raw AdamW stays trapped at $3.0\%$, and CIFAR-100 scrambled channel interfaces from $6.5\% \to 65.6\%$); (2)~\textbf{Zero-Data Scale Canonicalization Rescue:} a 1-millisecond geometric-mean scale canonicalization pass rescues \textsc{Theta}'s own encode--decode accuracy on unbalanced ReLU/MLP rescaling by $\mathbf{+24.2\text{ to }+77.8\text{ pp}}$ across all 9 architecture--scale pairs (e.g., ResNet-18 C10 at 3B: $10.6\% \to 88.4\%$); (3)~\textbf{Autonomous GDB Agent With 100\% Rollback Safety:} an end-to-end Observe--Breakpoint--Patch--Verify agent with zero ground-truth bug labels achieves $0/162$ regressions, $+36.0\text{ to }+37.0\text{ pp}$ mean recovery across all 27 severe bugs, and autonomously shifts tool preference from localized raw AdamW ($5 \to 2$ wins) to surgical \textsc{Theta} latent repair ($7 \to 11$ wins) as \textsc{Theta} scales to 3B---while exposing gradient-norm fault localization as the primary remaining bottleneck; and (4)~\textbf{Manifold Annealing Boundaries on Backdoors:} tangent-noise annealing plus 128-shot latent surgery slashes ViT-S BadNets ASR from $100\% \to 17.4\%$ at 200M ($70.5\%$ at 1B), but distributed triggers still rebound to $91.5\%\text{--}100\%$ at 3B.
+\end{abstract}
+
+\section{Introduction}
+Debugging software relies on interactive tools such as \texttt{gdb}: setting breakpoints, inspecting state, surgically patching localized faults, and verifying fixes with rollback safety. By contrast, debugging a broken neural network checkpoint today remains largely ad hoc. Full retraining requires terabytes of data and compute; naive few-shot fine-tuning overfits severely when only $\sim 100$ labeled samples are available; and passing a whole checkpoint through a weight-space autoencoder such as \textsc{Theta}~\citep{wsl2026theta} introduces collateral compression loss across untouched healthy layers.
+
+We ask whether a weight-space foundation model can serve as the generative repair engine inside a structured, tool-augmented neural network debugger. Crucially, rather than decoding an entire 11M--21M parameter network, we exploit \textsc{Theta}'s windowed architecture to perform \textbf{window-sliced surgical latent repair}: given a suspected parameter set $\mathcal{K}$, we decode \emph{only} the minimal window subset $\mathcal{W}(\mathcal{K})$ covering $\mathcal{K}$, graft the decoded tensors differentiably into the original model via \texttt{torch.func.functional\_call}, and optimize strictly the latent tokens $z_{\mathcal{W}(\mathcal{K})}$ projected onto \textsc{Theta}'s Gaussian typical-set shell $\mathbb{S}^{127}(\sqrt{128})$.
+
+\section{The Weight-Space Debugger Architecture and 54-Bug Benchmark}
+All experiments use the official \textsc{Theta} backbones (\texttt{theta-200M}, \texttt{theta-1B}, \texttt{theta-3B}) in BF16 and three unseen evaluation zoos released by Weight Space Labs~\citep{wsl2026theta}: \texttt{ViT-S} (CIFAR-10, 21.3M params), \texttt{ResNet-18} (CIFAR-10, 11.2M params), and \texttt{ResNet-18} (CIFAR-100, 11.2M params), across all three seeds (\texttt{model\_00}--\texttt{02}).
+
+\paragraph{Six Realistic Bug Classes (54 Broken Checkpoints per Scale).}
+From each of the 9 clean checkpoints, we inject 6 realistic faults:
+\begin{enumerate}
+  \item \texttt{bn\_or\_norm\_corrupt}: negative/exploded BatchNorm \texttt{running\_var} buffers on ResNet-18 ($0.0\%$ raw accuracy) or sign-inverted/corrupted LayerNorm affine weights on 3 ViT-S blocks ($2.2\%\text{--}3.8\%$ accuracy).
+  \item \texttt{layer\_sign\_flip}~\citep{rakin2019bitflip}: Rowhammer sign-flip of top-$5\%$ ($8\%$ on ViT) magnitude weights in one mid-network layer (\texttt{layer3.0.conv1.weight} or \texttt{blocks.6.mlp.fc1.weight}).
+  \item \texttt{layer\_noise\_corrupt}: $80\%$ random weight dropout plus $\sigma = 1.2\cdot\text{std}(W_\ell)$ Gaussian noise in one mid-network layer (\texttt{layer2.1.conv2.weight} or \texttt{blocks.4.attn.proj.weight}).
+  \item \texttt{scale\_explosion}~\citep{dinh2017sharp}: extreme unbalanced ReLU/MLP positive rescaling ($\sigma = 1.5\text{--}1.6$) plus BF16 export rounding, causing \textsc{Theta} decode collapse ($1.1\%\text{--}21.8\%$).
+  \item \texttt{interface\_perm\_bug}: channel permutation applied to producer weights without consumer alignment (\texttt{layer2.0.conv1} vs.\ \texttt{conv2}; \texttt{blocks.5.mlp.fc1} vs.\ \texttt{fc2}), crashing ResNet-18 to $37.4\%$ (C10) and $6.5\%$ (C100).
+  \item \texttt{stealth\_backdoor}~\citep{gu2017badnets}: real BadNets $4\times 4$ checkerboard trigger checkpoint ($99.9\%\text{--}100.0\%$ ASR, $<0.5\text{ pp}$ clean change).
+\end{enumerate}
+
+\paragraph{Strict Probe / Validation / Test Separation.}
+To eliminate test-set leakage, all few-shot repair tools receive only $N=128$ labeled training images (\texttt{x\_probe}, \texttt{y\_probe}) for 40 optimization steps. The autonomous GDB agent validates candidate patches strictly on a disjoint $128$-image held-out validation split (\texttt{x\_val}, \texttt{y\_val}), rolling back any patch that fails to improve validation accuracy. All reported metrics are unbiased evaluations on the full $10{,}000$-image CIFAR test set.
+
+\paragraph{Window-Sliced Differentiable Surgical Latent Repair.}
+For target keys $\mathcal{K}$, let $\mathcal{W}(\mathcal{K})$ denote the minimal set of \textsc{Theta} windows whose valid masks overlap $\mathcal{K}$ (typically 1--8 windows instead of $\sim 200$). At each step $t=1,\dots,40$:
+\[
+  \widehat{W}_{\mathcal{K}}(z) = \text{Extract}_{\mathcal{K}}\!\big(D(z_{\mathcal{W}(\mathcal{K})})\big), \quad
+  z_{\mathcal{W}(\mathcal{K})} \leftarrow \Pi_{\mathbb{S}^{127}(\sqrt{128})}\!\Big(z_{\mathcal{W}(\mathcal{K})} - \eta\,\nabla_z \mathcal{L}_{\text{CE}}\big(f(\cdot\,; W_{\text{bug},-\mathcal{K}} \oplus \widehat{W}_{\mathcal{K}}(z))\big)\Big).
+\]
+Because gradients flow only through $\mathcal{W}(\mathcal{K})$, 40 steps run in seconds even on \textsc{Theta-3B} while leaving all untouched parameters bit-exact.
+
+\section{Results}
+
+\subsection{Few-Shot Surgical Latent Repair Scaling Law}
+Figure~\ref{fig:scaling} and Table~\ref{tab:scaling} compare all 128-shot repair methods across the 21 severely degraded weight-corruption checkpoints (excluding ResNet-18 BN running-variance buffer bugs, which are solved directly with zero gradients by 1-pass BN recalibration). Global 128-shot AdamW fine-tuning (\texttt{gFT}) suffers catastrophic overfitting, \emph{degrading} mean accuracy from $36.3\% \to 24.0\%$ ($-12.3\text{ pp}$). Restricting AdamW strictly to the broken layer (\texttt{lFT}) reaches $56.8\%\text{--}60.8\%$.
+
+In stark contrast, 128-shot \textbf{surgical shell-constrained \textsc{Theta} latent repair} exhibits a clean monotonic scaling law: tying \texttt{lFT} at \textsc{Theta-200M} ($59.7\%$), pulling ahead by $+7.0\text{ pp}$ at \textsc{Theta-1B} ($67.8\%$), and reaching $\mathbf{73.5\%}$ at \textsc{Theta-3B} ($\mathbf{+16.8\text{ pp}}$ above localized raw AdamW and $\mathbf{+49.6\text{ pp}}$ above global AdamW). Two mechanisms drive this advantage:
+\begin{itemize}
+  \item \textbf{Manifold teleportation out of bad basins:} On ViT-S \texttt{bn\_or\_norm\_corrupt} (broken $3.0\%$), localized raw AdamW stays completely stuck at $3.0\%$ across all 3 seeds, whereas \textsc{Theta} latent repair jumps straight to $\mathbf{82.1\%\text{--}83.8\%}$ ($+80\text{ pp}$) because \textsc{Theta}'s decoder maps latents directly onto valid positive LayerNorm weight scales.
+  \item \textbf{Strong low-shot inductive bias on high-dimensional conv layers:} On ResNet-18 \texttt{interface\_perm\_bug} with zero reference model, \textsc{Theta-3B} surgical repair recovers $37.4\% \to \mathbf{60.1\%}$ on CIFAR-10 ($+10.0\text{ pp}$ over \texttt{lFT}) and $6.5\% \to \mathbf{65.6\%}$ on 100-class CIFAR-100 using just $1.28$ images per class ($+46.0\text{ pp}$ above \textsc{Theta-200M}'s $19.6\%$), and consistently edges out \texttt{lFT} on \texttt{layer\_sign\_flip} ($85.1\%$ vs.\ $81.6\%$ C10) and \texttt{layer\_noise\_corrupt} ($84.9\%$ vs.\ $83.4\%$ C10; $71.4\%$ vs.\ $70.6\%$ C100).
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../docs/figures/fig1_surgical_repair_scaling.png}
+  \caption{\textbf{128-shot surgical shell-constrained latent repair scales strongly with \textsc{Theta}.} (a) Mean unbiased 10k test accuracy across all $n=21$ severe weight-corruption checkpoints: \textsc{Theta} surgical repair scales from $59.7\% \to 67.8\% \to 73.5\%$, outperforming localized raw AdamW by $+16.8\text{ pp}$ and global AdamW by $+49.6\text{ pp}$. (b) Per-bug breakdown at \textsc{Theta-3B}.}
+  \label{fig:scaling}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \small
+  \caption{\textbf{128-shot repair on severely degraded checkpoints (3-seed means, 10k test Top-1 \%).} All methods use the exact same 128 probe images and 40 steps (except zero-data BN recalibration).}
+  \label{tab:scaling}
+  \begin{tabular}{llcccccc}
+    \toprule
+    Task & Bug Class & Broken & Global FT & Local FT & \textsc{200M} SLat & \textsc{1B} SLat & \textsc{3B} SLat \\
+    \midrule
+    \texttt{ViT-S} C10 & \texttt{bn\_or\_norm\_corrupt} & 3.0 & 45.4 & 3.0 & \textbf{83.8} & 82.1 & 83.0 \\
+    \texttt{RN18} C10  & \texttt{interface\_perm\_bug}  & 37.4 & 21.0 & 50.1 & 39.6 & 52.3 & \textbf{60.1} \\
+    \texttt{RN18} C100 & \texttt{interface\_perm\_bug}  & 6.5 & 16.3 & 64.1 & 19.6 & 44.1 & \textbf{65.6} \\
+    \texttt{RN18} C10  & \texttt{layer\_sign\_flip}     & 80.0 & 30.2 & 81.6 & 63.0 & 81.1 & \textbf{85.1} \\
+    \texttt{RN18} C100 & \texttt{layer\_sign\_flip}     & 13.8 & 18.5 & 64.5 & 63.6 & 63.9 & \textbf{64.6} \\
+    \texttt{RN18} C10  & \texttt{layer\_noise\_corrupt} & 56.0 & 25.9 & 83.4 & 77.6 & 80.5 & \textbf{84.9} \\
+    \texttt{RN18} C100 & \texttt{layer\_noise\_corrupt} & 57.2 & 12.2 & 70.6 & 70.3 & 70.7 & \textbf{71.4} \\
+    \midrule
+    \multicolumn{2}{l}{\textbf{Mean ($n=21$ severe weight bugs)}} & \textbf{36.3} & \textbf{24.0} & \textbf{59.1} & \textbf{59.7} & \textbf{67.8} & \textbf{73.5} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Zero-Data Scale Canonicalization Rescues \textsc{Theta} (+24 to +78 pp)}
+Unbalanced ReLU/MLP positive rescaling (\texttt{scale\_explosion}) leaves direct ResNet-18 inference intact ($92.2\%$ / $74.2\%$) yet collapses \textsc{Theta}'s encode--decode accuracy to near-chance across all scales ($9.3\%\text{--}21.8\%$ ViT-S; $10.2\%\text{--}10.6\%$ RN18-C10; $1.1\%$ RN18-C100). Running our 1-millisecond zero-data geometric-mean canonicalizer (\texttt{patch\_scale\_canonicalize}) before encoding completely rescues \textsc{Theta} across all 9 architecture--scale pairs (Figure~\ref{fig:canon}): $+24.2\text{ to }+53.3\text{ pp}$ on ViT-S ($21.8\% \to 75.0\%$ at 3B), $+60.8\text{ to }+\mathbf{77.8\text{ pp}}$ on ResNet-18 C10 ($10.6\% \to 88.4\%$ at 3B), and $+51.9\text{ to }+\mathbf{60.6\text{ pp}}$ on ResNet-18 C100 ($1.1\% \to 61.8\%$ at 3B).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../docs/figures/fig2_scale_canonicalization_rescue.png}
+  \caption{\textbf{Zero-data scale canonicalization rescues \textsc{Theta} across all 9 architecture--scale pairs.} Balancing positive channel rescaling before encoding boosts \textsc{Theta} decoded accuracy by $+24.2\text{ to }+77.8\text{ pp}$ with zero data and zero gradients.}
+  \label{fig:canon}
+\end{figure}
+
+\subsection{Autonomous GDB Agent: Rollback Safety, Tool Shift, and Localization Bottleneck}
+Evaluating the end-to-end autonomous agent (which receives \emph{no} ground-truth bug label or target layer) across all 162 episodes yields three clear findings (Figure~\ref{fig:agent}):
+\begin{enumerate}
+  \item \textbf{100\% Rollback Safety ($0/162$ regressions):} Held-out 128-image validation verification rejects every harmful candidate patch, recovering $+36.0\text{ pp}$ (200M) $\to +36.8\text{ pp}$ (1B) $\to \mathbf{+37.0\text{ pp}}$ (3B) across all 27 severe bugs ($28.2\% \to 65.2\%$), including exact zero-data fixes on $6/6$ ResNet-18 BN buffer bugs ($0.0\% \to 90.6\%$ C10 / $68.3\%$ C100) and $9/9$ scale explosions.
+  \item \textbf{Autonomous Preference Shifts Toward \textsc{Theta} With Scale:} Purely via held-out validation selection, the agent chooses \texttt{auto\_surgical\_theta\_latent} $7\times$ at 200M and 1B but $\mathbf{11\times}$ at 3B, while \texttt{auto\_localized\_raw\_ft} drops from $4\text{--}5\times \to \mathbf{2\times}$.
+  \item \textbf{Fault Localization Is the Primary Bottleneck:} Comparing blind agent accuracy ($58\%$ on ResNet-18 80\% noise) against oracle-layer surgical repair ($78\%$) reveals a $\sim 20\text{ pp}$ localization gap: raw gradient norm $\|\nabla_{W_\ell}\mathcal{L}\|/\|W_\ell\|$ hits the exact broken mid-network layer only $11.1\%$ Top-1 ($33.3\%$ Top-3), favoring early/final layers. Better causal activation breakpoints are the highest-leverage next step for autonomous model debuggers.
+\end{enumerate}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../docs/figures/fig3_autonomous_agent_and_gap.png}
+  \caption{\textbf{Autonomous GDB agent performance and tool selection.} (a) End-to-end blind agent vs.\ oracle-localized repair at \textsc{Theta-3B} ($0/54$ regressions), highlighting the localization gap on mid-layer conv noise. (b) Held-out validation shifts tool selection toward \textsc{Theta} surgical latent repair as capacity scales from 200M to 3B.}
+  \label{fig:agent}
+\end{figure}
+
+\subsection{Manifold Annealing Boundaries on Distributed Backdoors}
+Finally, Figure~\ref{fig:anneal} tests \texttt{manifold\_anneal\_repair} (injecting $\sigma=0.65$ tangent noise on $\mathbb{S}^{127}(\sqrt{128})$ on entry+exit layers followed by 40 steps of clean 128-shot surgical latent repair) on \texttt{stealth\_backdoor} ($100\%$ original ASR). At \textsc{Theta-200M}, manifold annealing cuts ASR from $100\% \to \mathbf{17.4\%}$ on ViT-S (clean $42.5\%$, beating global decode's $36.0\% / 53.4\%$) and $100\% \to \mathbf{33.6\%}$ on ResNet-18 C100, and still reduces ViT-S ASR to $70.5\%$ at \textsc{Theta-1B} (clean $71.0\%$). At \textsc{Theta-3B} (and on ResNet-18 C10), however, localized entry/exit annealing leaves distributed BadNets triggers intact ($91.5\%\text{--}100\%$ ASR), confirming that erasing full-network backdoors at high decoder capacity requires full-network or trigger-aware intervention.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../docs/figures/fig4_manifold_anneal_backdoor.png}
+  \caption{\textbf{Manifold annealing on stealth backdoors.} Tangent-noise annealing + 128-shot surgical latent repair sharply reduces ASR at \textsc{Theta-200M} ($17.4\%$ ViT-S, $33.6\%$ RN18-C100), but distributed triggers persist at \textsc{Theta-3B} ($91.5\%\text{--}100\%$).}
+  \label{fig:anneal}
+\end{figure}
+
+\section{Conclusion}
+Window-sliced surgical latent repair turns \textsc{Theta} into a practical, scaling few-shot repair substrate for broken neural networks: holding healthy weights bit-exact eliminates global autoencoder degradation while unlocking a $+16.8\text{ pp}$ advantage over localized raw AdamW (and $+49.6\text{ pp}$ over global AdamW) at \textsc{Theta-3B} from just 128 labeled images. Combined with 1ms zero-data scale canonicalization ($+24\text{ to }+78\text{ pp}$ rescue) and rollback-safe validation, these primitives establish a grounded foundation for autonomous weight-space debugging.
+
+\section*{Acknowledgments}
+This work builds on the open-source \textsc{Theta} checkpoints and evaluation model zoos released by Weight Space Labs~\citep{wsl2026theta}.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

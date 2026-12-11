@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.DS_Store
+*.pt
+*.safetensors
+*.parquet
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
